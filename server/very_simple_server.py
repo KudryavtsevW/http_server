@@ -3,8 +3,6 @@ import socket
 import logging
 import os
 import json
-#logging.basicConfig(level=logging.INFO, filename='log_server.log', filemode='w')
-# Задача 0.0.1: Причесываем сервер
 
 def setup_logger():
      formatter = logging.Formatter(
@@ -18,10 +16,12 @@ def setup_logger():
 
      # Создаем логгер и добавляем обработчик
      logger = logging.getLogger('server_logger')
-     logger.setLevel(logging.INFO)
+     logger.setLevel(logging.DEBUG)
      logger.addHandler(file_handler)
 
      return logger
+
+
 
 class Server:
 
@@ -35,10 +35,58 @@ class Server:
         self.actual_version = 'HTTP/1.0'
         self.requests = ['GET']
         self.versions = ['HTTP/1.0', 'HTTP/1.1']
+        self.status_code = [200, 300, 400, 500]
+    
+    def get_start_string(self, code):
+        start_storage = {
+            200: f'{self.actual_version} {code} OK\r\n',
+            400: f'{self.actual_version} {code} Bad Request\r\n'
+        }
+        return start_storage.get(code, None)
+    
+    def get_server_headers(self,code, content):
+        server_headers = {
+            200: f'Content-Type: text/html; charset=utf-8\r\nContent-Length: {len(content)}\r\n',
+            400: f'Content-Type: text/plain\r\nContent-Length: {len(content)}\r\n'
+        }
+        return server_headers.get(code, f'Неопознанный код: {code}')
+    
+    def create_response(self, code, content):
+        self.logger.info(f"content: {content}")
+        response = ''
+        if code == 200:
+            response += self.get_start_string(code)
+            self.logger.info(f'Стартовая строка ответа: {response}')
+            response += self.get_server_headers(code, content)
+            response += '\r\n'
+            response += content
+            response += '\r\n'
 
-    def bad_request(self, ):
-        pass
+        if code == 300:
+            response += self.get_start_string(code)
+            self.logger.info(f'Стартовая строка ответа: {response}')
+            response += self.get_server_headers(code, content)
+            response += '\r\n'
+            response += content
+            response += '\r\n'
 
+        if code == 400:
+            response += self.get_start_string(code)
+            self.logger.info(f'Стартовая строка ответа: {response}')
+            response += self.get_server_headers(code, content)
+            response += '\r\n'
+            response += content
+            response += '\r\n'
+
+        if code == 500:
+            response += self.get_start_string(code)
+            self.logger.info(f'Стартовая строка ответа: {response}')
+            response += self.get_server_headers(code, content)
+            response += '\r\n'
+            response += content
+            response += '\r\n'
+        return response
+    
     def handle_receive(self, recv, addr):
         self.logger.info(f'Сообщение от {addr} получено: {recv}')
         recv_arguments = recv.split('\r\n')
@@ -85,18 +133,6 @@ class Server:
                 return 400, f'Старницы не существует: {path}'
             
 
-    def create_response(self, status_code, content):
-        if status_code == 200:
-            l = len(content)
-            response = f'{self.actual_version} {status_code} OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {l}\r\n\r\n{content}\r\n'
-            self.logger.info(f'Response created: {self.actual_version} {status_code} OK')
-            return response
-        else:
-            error_str = f'Error: {content}'
-            response = f'{self.actual_version} {status_code} Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {len(error_str)}\r\n\r\n{error_str}'
-            self.logger.info(response)
-            return response
-
     def start(self):
 
         try:
@@ -111,23 +147,30 @@ class Server:
                 self.logger.info(f'клиент {addr} подключен')
 
                 recv = client_sock.recv(1024).decode('utf-8')
-                recv = ''.join([i for i in recv if i!='\r' or i!='\n'])
+                # recv = ''.join([i for i in recv if i!='\r' or i!='\n'])
                 print(f'Получен запрос: {recv}')
                 self.logger.info(f'Получен запрос: {recv} от {addr}')
                 status, content = self.handle_receive(recv, addr)
+                self.logger.info(f'content {status} {content}')
+                if status not in self.status_code:
+                    self.logger.critical(f'Такого кода ответа нет: {status}')
+                    self.logger.info(f'Соендинение закрыто с клиентом {addr}')
+                    client_sock.close()
 
                 response = self.create_response(status, content)
                 
-                client_sock.sendall(response.encode())
+                client_sock.sendall(response.encode('utf-8'))
                 self.logger.info(f'Отправлен ответ {response} клиенту {addr}')
                 client_sock.close()
                 self.logger.info(f'Соендинение закрыто с клиентом {addr}')
+
         except KeyboardInterrupt as e:
             print('Ctrl + C. Сервер выключен')
             self.logger.info('Ctrl + C. Сервер выключен')
         except:
             exec_type, exec_val, exec_tracert = sys.exc_info()
             self.logger.critical(f'Возникло исключение  {exec_type.__name__} Код: {exec_val} Описание: {exec_tracert}')
+            raise()
         finally:
             print('Сервер выключен')
             self.logger.error('Сервер выключен')
